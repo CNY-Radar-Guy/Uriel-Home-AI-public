@@ -1,0 +1,23 @@
+[Unit]
+Description=Grok Bot double-clap e-stop (always on, independent of grokbot and the network)
+After=sound.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+SupplementaryGroups=audio
+WorkingDirectory=%h/grokbot
+Environment=PYTHONUNBUFFERED=1 HOME=%h
+ExecStart=/usr/bin/python3 %h/grokbot/gb_safety/gb_clap.py
+Restart=always
+RestartSec=1
+Nice=-15
+IOSchedulingClass=realtime
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

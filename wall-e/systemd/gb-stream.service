@@ -1,0 +1,23 @@
+[Unit]
+Description=Wally LAN camera overlay (does not own port 8080)
+After=network.target
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+WorkingDirectory=%h/grokbot
+Environment=STREAM_BIND=localhost
+Environment=STREAM_PORT=8081
+Environment=STOCK_MJPEG_URL=http://localhost:8080/stream?topic=/ascamera/camera_publisher/rgb0/image
+Environment=STREAM_REQUIRE_CV=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/grokbot/venv/bin/python %h/grokbot/gb_stream.py
+Restart=no
+Nice=15
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

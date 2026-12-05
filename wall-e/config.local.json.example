@@ -1,0 +1,20 @@
+{
+  "_comment": "Copy to config.local.json and fill in live values. That file is gitignored.",
+  "host_home": "/home/wally",
+  "container_home": "/home/user",
+  "container_user": "user",
+  "grokbot": "/home/wally/grokbot",
+  "shared_host": "/home/wally/docker/tmp",
+  "shared_container": "/home/user/shared",
+  "stream_bind": "wally.local",
+  "intercom_allow": "localhost",
+  "intercom_bind": "",
+  "web_host": "localhost",
+  "mapview_bind": "localhost",
+  "loopback_v4": "localhost",
+  "stock_mjpeg_url": "http://localhost:8080/stream?topic=/ascamera/camera_publisher/rgb0/image",
+  "rosbridge_url": "ws://localhost:9090",
+  "ollama_base_url": "http://localhost:11434/v1",
+  "mapview_rosbridge": "ws://localhost:9090",
+  "health_file": "/home/user/shared/gb_safety/health.json"
+}

@@ -1,0 +1,302 @@
+<script id="jarvis-xsense-20261128-js">
+/* begin jarvis-xsense-20261128 - X-Sense smoke detectors: nav button + view, status chip, in-app alarm alerts. READ-ONLY. No email/SMS/Slack/radio is ever sent; alerts are in-page (banner, tone, optional desktop notification and speech). */
+(function(){
+  'use strict';
+  var SRCS=['/api/xsense/status','http://localhost:8774/status'], good=-1, POLL=15000;
+  var PK='jarvis.xsense.prefs', LK='jarvis.xsense.log';
+  var lastWasSim=false, real=null, realErr='', lastOk=0, busy=false, sim=false, silenced='', lastSig='', spokeAt=0, toneTimer=null, actx=null, logs=[], prefs=lp();
+  var card, chip, banner, nav, userNav=false;
+  function lp(){ try{ var j=JSON.parse(localStorage.getItem(PK)||'null'); if(j&&typeof j==='object') return {speak:j.speak!==false}; }catch(e){} return {speak:true}; }
+  function sp(){ try{ localStorage.setItem(PK, JSON.stringify(prefs)); }catch(e){} }
+  try{ logs=JSON.parse(localStorage.getItem(LK)||'[]')||[]; if(!Array.isArray(logs)) logs=[]; }catch(e){ logs=[]; }
+  function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!==undefined&&txt!==null) e.textContent=txt; return e; }
+  function fmt(v){
+    if(v===null||v===undefined||v==='') return '';
+    try{
+      var s=String(v), d;
+      if(/^\d{14}$/.test(s)) d=new Date(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12),+s.slice(12,14));
+      else if(/^\d{13}$/.test(s)) d=new Date(+s);
+      else if(/^\d{10}$/.test(s)) d=new Date(+s*1000);
+      else d=new Date(s);
+      if(isNaN(d.getTime())) return s;
+      return d.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    }catch(e){ return String(v); }
+  }
+  function nowS(){ return new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}); }
+
+  /* ---- data ---- */
+  function simData(){
+    var t=new Date().toISOString();
+    return {state:'alarm', simulated:true, updated:t, station:{name:'SIMULATED base station', type:'SBS50', sn:'TEST', online:true, wifi_rssi:null},
+      detectors:[
+        {name:'Hallway smoke alarm (SIMULATED)', room:'Hallway', type:'XS01-M', kind:'smoke', online:true, battery:3, alarm:true, last_report:t},
+        {name:'Kitchen smoke alarm (SIMULATED)', room:'Kitchen', type:'XS01-M', kind:'smoke', online:true, battery:2, alarm:false, last_report:t},
+        {name:'Bedroom CO alarm (SIMULATED)', room:'Bedroom', type:'XC01-M', kind:'co', online:true, battery:3, alarm:false, last_report:t}],
+      alarm:{active:true, since:t, sources:[{detector:'Hallway smoke alarm (SIMULATED)', room:'Hallway', reason:'alarm active (smoke)'}]}};
+  }
+  function eff(){
+    if(sim) return simData();
+    if(real) return real;
+    return null;
+  }
+  function tryFetch(i){
+    return fetch(SRCS[i], {cache:'no-store'}).then(function(r){ return r.json().then(function(j){ if(!r.ok||!j||!j.state||j.state==='unknown'||(j.ok===false)) throw new Error((j&&j.error)||('HTTP '+r.status)); return j; }); });
+  }
+  function poll(){
+    if(busy) return; busy=true;
+    var order=good>=0?[good].concat([0,1].filter(function(x){return x!==good;})):[0,1];
+    var k=0, lastE='';
+    (function next(){
+      if(k>=order.length){ busy=false; real=null; realErr='Cannot reach the X-Sense sidecar'+(lastE?' ('+lastE+')':'')+'. Jarvis keeps trying.'; render(); return; }
+      var i=order[k++];
+      tryFetch(i).then(function(j){ busy=false; good=i; real=j; realErr=''; lastOk=Date.now(); render(); }).catch(function(e){ lastE=String(e&&e.message||e).slice(0,80); next(); });
+    })();
+  }
+
+  /* ---- alarm effects ---- */
+  function sig(d){ return d&&d.alarm&&d.alarm.active ? (d.alarm.sources||[]).map(function(s){ return (s.detector||s.station||'?')+':'+(s.reason||''); }).sort().join('|')||'active' : ''; }
+  function what(d){
+    var src=(d.alarm&&d.alarm.sources)||[], co=src.some(function(s){ return /CO /.test(s.reason||'')||/co\b/.test(s.reason||''); }), smoke=src.some(function(s){ return /smoke|combi|heat/.test(s.reason||''); });
+    var k=(d.detectors||[]).filter(function(x){return x.alarm;}).map(function(x){return x.kind;});
+    if(!smoke&&(co||k.indexOf('co')>=0)&&k.indexOf('smoke')<0) return 'CO ALARM';
+    return 'SMOKE ALARM';
+  }
+  function where(d){
+    var src=(d.alarm&&d.alarm.sources)||[];
+    var t=src.map(function(s){ return (s.detector||'Base station')+(s.room?' ('+s.room+')':''); });
+    return t.length?t.join(', '):'detector not identified';
+  }
+  function ctx(){ try{ if(!actx){ var C=window.AudioContext||window.webkitAudioContext; if(C) actx=new C(); } return actx; }catch(e){ return null; } }
+  function beepCycle(){
+    var c=ctx(); if(!c) return;
+    if(c.state==='suspended'){ try{ c.resume(); }catch(e){} }
+    var t0=c.currentTime+0.02, vol=sim?0.10:0.35;
+    for(var i=0;i<3;i++){
+      var o=c.createOscillator(), g=c.createGain(); o.type='square'; o.frequency.value=3100;
+      o.connect(g); g.connect(c.destination);
+      var s=t0+i*0.9; g.gain.setValueAtTime(0,s); g.gain.linearRampToValueAtTime(vol,s+0.02); g.gain.setValueAtTime(vol,s+0.5); g.gain.linearRampToValueAtTime(0,s+0.55);
+      o.start(s); o.stop(s+0.6);
+    }
+  }
+  function toneOn(){ if(toneTimer) return; beepCycle(); toneTimer=setInterval(beepCycle, 4500); armUnlock(); }
+  function toneOff(){ if(toneTimer){ clearInterval(toneTimer); toneTimer=null; } }
+  var unlockArmed=false;
+  function armUnlock(){
+    if(unlockArmed) return; var c=ctx(); if(!c||c.state==='running') return; unlockArmed=true;
+    var f=function(){ try{ c.resume(); }catch(e){} unlockArmed=false; ['pointerdown','keydown'].forEach(function(n){ document.removeEventListener(n,f,true); }); };
+    ['pointerdown','keydown'].forEach(function(n){ document.addEventListener(n,f,true); });
+  }
+  function notify(d){
+    try{
+      if(!('Notification' in window)||Notification.permission!=='granted') return;
+      var n=new Notification((sim?'TEST \u2014 ':'')+what(d)+' (X-Sense)', {body:where(d)+(sim?'\nSimulated, no device involved.':''), tag:'jarvis-xsense', requireInteraction:!sim});
+      n.onclick=function(){ try{ window.focus(); }catch(e){} openSmoke(); n.close(); };
+    }catch(e){}
+  }
+  function speak(d){
+    try{
+      if(!prefs.speak||!('speechSynthesis' in window)) return;
+      var u=new SpeechSynthesisUtterance((sim?'Test. ':'')+what(d).toLowerCase().replace('co','C O')+'. '+where(d)+'.'); u.rate=0.95; u.volume=sim?0.5:1;
+      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); spokeAt=Date.now();
+    }catch(e){}
+  }
+  function addLog(text, simFlag){
+    var e={t:new Date().toISOString(), text:text, sim:!!simFlag};
+    if(simFlag){ logs.unshift(e); logs=logs.slice(0,30); }
+    else { logs.unshift(e); logs=logs.slice(0,30); try{ localStorage.setItem(LK, JSON.stringify(logs.filter(function(x){return !x.sim;}))); }catch(er){} }
+    try{ console.warn('[xsense]', (simFlag?'TEST ':'')+text); }catch(er){}
+  }
+
+  /* ---- rendering ---- */
+  function chipState(d){
+    if(sim) return {cls:'bad xs-alarm', val:'ALARM (test)'};
+    if(!d) return realErr?{cls:'warn',val:'Offline'}:{cls:'idle',val:'Checking\u2026'};
+    if(d.state==='alarm') return {cls:'bad xs-alarm', val:'ALARM'};
+    if(d.state==='ok') return {cls:'good', val:'OK'};
+    if(d.state==='not_configured') return {cls:'idle', val:'Not configured'};
+    return {cls:'warn', val:'Offline'};
+  }
+  function setChip(d){
+    if(!chip) return; var s=chipState(d);
+    chip.className='sb-chip '+s.cls; var v=document.getElementById('sbXsenseVal'); if(v) v.textContent=s.val;
+    var dot=document.getElementById('sbXsenseDot'); if(dot) dot.className='dot';
+    var tip='X-Sense smoke detectors: '+s.val; if(d&&d.error) tip+=' \u2014 '+d.error; else if(!d&&realErr) tip+=' \u2014 '+realErr;
+    chip.title=tip;
+    var pip=document.getElementById('ux2Pip-smoke'); if(pip){ var t=s.cls.indexOf('bad')>=0?'r':s.cls==='warn'?'y':s.cls==='good'?'g':''; pip.className='ux2-pip'+(t?' '+t:''); }
+    var n=document.getElementById('ux2Badge-smoke'); if(n){ if(d&&d.alarm&&d.alarm.active){ n.textContent='!'; n.classList.add('show'); } else n.classList.remove('show'); }
+  }
+  function batt(b){
+    if(b===null||b===undefined||b==='') return ['\u2014','']; var n=+b;
+    if(n>=3) return ['Full (3/3)','g']; if(n===2) return ['Good (2/3)','g']; if(n===1) return ['Low (1/3)','y']; return ['Replace (0/3)','r'];
+  }
+  function tag(txt, cls){ return el('span','xs-tag '+(cls||''), txt); }
+  function renderCard(d){
+    if(!card) return; var body=card.querySelector('#xsBody'); if(!body) return;
+    var stEl=card.querySelector('#xsState'), upd=card.querySelector('#xsUpdated');
+    var s=chipState(d); stEl.textContent=s.val; stEl.className='xs-state '+(sim?'sim':(d&&d.state==='alarm')?'alarm':(d&&d.state==='ok')?'ok':(d&&d.state==='not_configured')?'':'off');
+    upd.textContent=sim?'simulated':(lastOk?'Updated '+nowS():'\u2014');
+    var frag=document.createDocumentFragment();
+    if(sim){ var sb=el('div','xs-box sim'); sb.appendChild(el('h4','','SIMULATED ALERT \u2014 TEST ONLY')); sb.appendChild(el('div','','This is a local demo of how an activation looks. No device was contacted, nothing was sent, and nothing is saved. Press \u201CClear simulation\u201D to end it.')); frag.appendChild(sb); }
+    if(!d){
+      var eb=el('div','xs-box warn'); eb.appendChild(el('h4','','X-Sense status unavailable')); eb.appendChild(el('div','',realErr||'Checking the X-Sense sidecar\u2026')); frag.appendChild(eb);
+    } else if(d.state==='not_configured'){
+      var nb=el('div','xs-box warn'); nb.appendChild(el('h4','','Not configured \u2014 X-Sense login needed'));
+      nb.appendChild(el('div','','The base station (SBS50) is on your Wi-Fi, but it has no local interface: it answers ping only, with no open ports. X-Sense detectors are read through the X-Sense cloud, so Jarvis needs your X-Sense Home Security app login (read-only).'));
+      var ol=el('ol'); ['Your X-Sense app email address.','Your X-Sense app password.','Saved as JSON in the private secrets folder (locked to SYSTEM + this PC user). The poller reads it every 30 seconds; no restart needed.'].forEach(function(x){ ol.appendChild(el('li','',x)); });
+      nb.appendChild(ol); frag.appendChild(nb);
+    } else if(d.state==='error'){
+      var rb=el('div','xs-box warn'); rb.appendChild(el('h4','','X-Sense cloud problem')); rb.appendChild(el('div','',d.error||'unknown error')); frag.appendChild(rb);
+    }
+    if(d&&d.alarm&&d.alarm.active){
+      var ab=el('div','xs-box bad'); ab.appendChild(el('h4','',(sim?'TEST \u2014 ':'')+what(d)));
+      ab.appendChild(el('div','','Active now: '+where(d)+(d.alarm.since?' \u00B7 since '+fmt(d.alarm.since):'')));
+      frag.appendChild(ab);
+    }
+    if(d&&d.station){
+      var st=d.station, bs=el('div','xs-box'), row=el('div','xs-base');
+      var nm=el('span'); nm.appendChild(el('b','',st.name||'X-Sense base station')); nm.appendChild(document.createTextNode(' \u00B7 '+(st.type||'SBS50')+(st.sn&&st.sn!=='TEST'?' \u00B7 SN '+st.sn:''))); row.appendChild(nm);
+      row.appendChild(st.online===false?tag('Offline','y'):st.online===true?tag('Online','g'):tag('Status unknown',''));
+      if(st.wifi_rssi!==null&&st.wifi_rssi!==undefined) row.appendChild(el('span','xs-dim','Wi-Fi '+st.wifi_rssi+' dBm'));
+      if(st.has_alarm) row.appendChild(tag('ALARM ACTIVE','r'));
+      bs.appendChild(row);
+      bs.appendChild(el('div','xs-dim','Seen on the home Wi-Fi. Data comes through the X-Sense cloud.'));
+      frag.appendChild(bs);
+    }
+    if(d&&d.detectors&&d.detectors.length){
+      var tb=el('table','xs-tbl'), th=el('tr'); ['Detector / room','Status','Battery','Last test / alarm','Alarm'].forEach(function(h){ th.appendChild(el('th','',h)); });
+      var thead=el('thead'); thead.appendChild(th); tb.appendChild(thead); var tbody=el('tbody');
+      d.detectors.forEach(function(x){
+        var tr=el('tr', x.alarm||x.co_alert?'xs-alarmrow':'');
+        var c1=el('td'); c1.appendChild(el('b','',x.name||x.sn||'Detector')); c1.appendChild(el('div','xs-dim',[x.room,x.type,x.kind].filter(Boolean).join(' \u00B7 '))); tr.appendChild(c1);
+        var c2=el('td'); c2.appendChild(x.online===false?tag('Offline','y'):x.online===true?tag('Online','g'):tag('\u2014','')); tr.appendChild(c2);
+        var b=batt(x.battery), c3=el('td'); c3.appendChild(b[1]?tag(b[0],b[1]):el('span','xs-dim',b[0])); if(x.life_end) c3.appendChild(el('div','xs-dim','End of life \u2014 replace')); tr.appendChild(c3);
+        var c4=el('td'), lines=[]; if(x.last_alarm) lines.push('Alarm: '+fmt(x.last_alarm)); if(x.last_test) lines.push('Test: '+fmt(x.last_test)); if(x.last_report&&!sim) lines.push('Seen: '+fmt(x.last_report));
+        if(!lines.length) lines.push('Not reported by the cloud');
+        lines.forEach(function(l){ c4.appendChild(el('div','xs-dim',l)); }); tr.appendChild(c4);
+        var c5=el('td'); if(x.alarm) c5.appendChild(tag('ALARM','r')); else if(x.co_alert) c5.appendChild(tag('CO '+x.co_ppm+' ppm','r')); else if(x.muted) c5.appendChild(tag('Muted','y')); else if(x.online===false) c5.appendChild(el('span','xs-dim','\u2014')); else c5.appendChild(tag('Clear','g')); tr.appendChild(c5);
+        tbody.appendChild(tr);
+      });
+      tb.appendChild(tbody); var wrap=el('div'); wrap.style.overflowX='auto'; wrap.appendChild(tb); frag.appendChild(wrap);
+    } else if(d&&d.state!=='not_configured'&&d.state!=='error'&&!sim){
+      frag.appendChild(el('div','xs-box','No detectors reported by the base station yet.'));
+    }
+    var tools=el('div','xs-tools');
+    var bN=el('button','xs-btn','Enable desktop alerts'); bN.type='button';
+    var perm=('Notification' in window)?Notification.permission:'unsupported';
+    if(perm==='granted'){ bN.textContent='Desktop alerts: on'; bN.setAttribute('aria-pressed','true'); bN.disabled=true; }
+    else if(perm==='denied'){ bN.textContent='Desktop alerts blocked in browser'; bN.disabled=true; }
+    else if(perm==='unsupported'){ bN.textContent='Desktop alerts not supported'; bN.disabled=true; }
+    else bN.addEventListener('click', function(){ try{ Notification.requestPermission().then(function(){ render(); }); }catch(e){} });
+    tools.appendChild(bN);
+    var bS=el('button','xs-btn','Speak alerts: '+(prefs.speak?'on':'off')); bS.type='button'; bS.setAttribute('aria-pressed',prefs.speak?'true':'false');
+    bS.addEventListener('click', function(){ prefs.speak=!prefs.speak; sp(); render(); }); tools.appendChild(bS);
+    var bT=el('button','xs-btn sim', sim?'Clear simulation':'Simulate alert (test)'); bT.type='button'; bT.id='xsSimBtn'; bT.title='Local demo only: shows the alert banner, tone, notification and speech. Does not touch any device and is not saved.';
+    bT.addEventListener('click', function(){ setSim(!sim); }); tools.appendChild(bT);
+    frag.appendChild(tools);
+    var c=ctx(); if(c&&c.state==='suspended'&&toneTimer){ frag.appendChild(el('div','xs-dim','The alarm sound is waiting for a click anywhere in Jarvis (browser rule).')); }
+    if(logs.length||sim){
+      var lb=el('div','xs-box'); lb.appendChild(el('h4','','Alert log')); var ul=el('ul','xs-log');
+      logs.slice(0,12).forEach(function(l){ ul.appendChild(el('li','',new Date(l.t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' \u2014 '+(l.sim?'TEST: ':'')+l.text)); });
+      if(!logs.length) ul.appendChild(el('li','','No alerts yet.'));
+      lb.appendChild(ul); frag.appendChild(lb);
+    }
+    frag.appendChild(el('div','robot-note xs-foot','Read-only. Jarvis only reads the X-Sense status: it never tests, silences or changes a detector. Alerts stay inside Jarvis (banner, sound, optional desktop notification and speech); nothing is emailed, texted or sent out. Real alarms are also written to logs\\xsense-alerts.log on this PC.'));
+    body.textContent=''; body.appendChild(frag);
+  }
+  function renderBanner(d){
+    var active=!!(d&&d.alarm&&d.alarm.active);
+    if(!banner) return;
+    if(!active){ banner.classList.remove('show','sim'); document.body.classList.remove('xs-alarm'); document.title=document.title.replace(/^\u26A0 ALARM \u2014 /,''); return; }
+    var title=(sim?'TEST \u2014 SIMULATED ':'')+what(d);
+    banner.classList.add('show'); banner.classList.toggle('sim', sim);
+    document.getElementById('xsBTitle').textContent=title+' \u2014 X-Sense';
+    document.getElementById('xsBDetail').textContent=(sim?'No device involved. ':'')+'Active: '+where(d)+(d.alarm.since&&!sim?' \u00B7 since '+fmt(d.alarm.since):'')+'. Check the home now.';
+    document.getElementById('xsBClear').hidden=!sim;
+    document.getElementById('xsBSilence').textContent=(silenced===lastSig)?'Tone silenced in Jarvis':'Silence tone in Jarvis';
+    document.getElementById('xsBSilence').title='Stops only the sound inside Jarvis. It does not silence the detector.';
+    document.body.classList.add('xs-alarm');
+    document.documentElement.style.setProperty('--xs-bh', (banner.offsetHeight||68)+'px');
+    if(!/^\u26A0 ALARM/.test(document.title)) document.title='\u26A0 ALARM \u2014 '+document.title;
+  }
+  function render(){
+    var d=eff(); setChip(d); renderCard(d); renderBanner(d);
+    var s=sig(d);
+    if(s){
+      if(s!==lastSig){
+        lastSig=s; silenced=''; lastWasSim=sim;
+        addLog(what(d)+' \u2014 '+where(d), sim);
+        notify(d); speak(d);
+      } else if(silenced!==s && prefs.speak && Date.now()-spokeAt>30000){ speak(d); }
+      if(silenced!==s) toneOn(); else toneOff();
+    } else {
+      if(lastSig){ addLog('Alarm cleared', lastWasSim); }
+      lastSig=''; silenced=''; toneOff(); try{ window.speechSynthesis&&window.speechSynthesis.cancel(); }catch(e){}
+    }
+  }
+  function setSim(on){ sim=!!on; render(); }
+
+  /* ---- build UI ---- */
+  function openSmoke(){
+    var b=document.body; if(!b) return;
+    b.setAttribute('data-view','smoke');
+    [].forEach.call(document.querySelectorAll('.ux2-nav-btn'), function(x){ if(x.dataset.view==='smoke') x.setAttribute('aria-current','page'); else x.removeAttribute('aria-current'); });
+    try{ window.history.replaceState(null,'','#smoke'); }catch(e){}
+    var m=document.querySelector('main'); if(m) m.scrollTop=0;
+    if(!/\u26A0/.test(document.title)) document.title='Jarvis \u00B7 Smoke Detectors';
+    setTimeout(function(){ try{ window.dispatchEvent(new Event('resize')); }catch(e){} },60);
+    poll();
+  }
+  window.jarvisOpenSmoke=openSmoke;
+  function buildCard(){
+    if(document.getElementById('pXsense')) return true;
+    var anchor=document.getElementById('pKittyhok')||document.getElementById('pSystems'); if(!anchor||!anchor.parentNode) return false;
+    card=el('div','card'); card.id='pXsense'; card.dataset.v='smoke';
+    var h3=el('h3'); h3.appendChild(el('span','card-h3-title','Smoke Detectors')); h3.appendChild(el('span','xs-sub','X-Sense')); var st=el('span','xs-state','Checking\u2026'); st.id='xsState'; h3.appendChild(st);
+    var u=el('span','robot-updated','\u2014'); u.id='xsUpdated'; h3.appendChild(u); card.appendChild(h3);
+    var body=el('div'); body.id='xsBody'; card.appendChild(body);
+    anchor.parentNode.insertBefore(card, anchor.nextSibling);
+    return true;
+  }
+  function buildBanner(){
+    if(document.getElementById('xsBanner')) { banner=document.getElementById('xsBanner'); return; }
+    banner=el('div'); banner.id='xsBanner'; banner.setAttribute('role','alert'); banner.setAttribute('aria-live','assertive');
+    banner.innerHTML='<svg class="xs-ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v5M12 18v.5"/></svg><div class="xs-txt"><b id="xsBTitle"></b><span id="xsBDetail"></span></div>';
+    var bS=el('button','', 'Silence tone in Jarvis'); bS.type='button'; bS.id='xsBSilence';
+    bS.addEventListener('click', function(){ silenced=lastSig; toneOff(); try{ window.speechSynthesis&&window.speechSynthesis.cancel(); }catch(e){} render(); });
+    var bV=el('button','','Open Smoke Detectors'); bV.type='button'; bV.addEventListener('click', openSmoke);
+    var bC=el('button','','Clear test'); bC.type='button'; bC.id='xsBClear'; bC.hidden=true; bC.addEventListener('click', function(){ setSim(false); });
+    banner.appendChild(bS); banner.appendChild(bV); banner.appendChild(bC);
+    document.body.appendChild(banner);
+  }
+  function buildChip(){
+    if(document.getElementById('sbXsense')){ chip=document.getElementById('sbXsense'); return true; }
+    var host=document.getElementById('sbMetrics')||document.getElementById('statusBar'); if(!host) return false;
+    chip=el('button','sb-chip idle'); chip.type='button'; chip.id='sbXsense'; chip.setAttribute('aria-label','X-Sense smoke detector status');
+    chip.innerHTML='<i class="dot" id="sbXsenseDot"></i><span class="sb-stack"><span class="sb-k">X-Sense</span><span class="sb-v" id="sbXsenseVal">Checking\u2026</span></span>';
+    chip.addEventListener('click', openSmoke);
+    var inbox=document.getElementById('sbInbox'); if(inbox&&inbox.parentNode===host) host.insertBefore(chip, inbox.nextSibling); else host.appendChild(chip);
+    return true;
+  }
+  function buildNav(){
+    var n=document.getElementById('ux2Nav'), tasks=document.getElementById('ux2Nav-tasks');
+    if(!n||!tasks) return false;
+    if(document.getElementById('ux2Nav-smoke')) return true;
+    var bt=el('button','ux2-nav-btn'); bt.type='button'; bt.dataset.view='smoke'; bt.id='ux2Nav-smoke';
+    bt.innerHTML='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 4v2M12 18v2M4 12h2M18 12h2"/></svg><span>Smoke Detectors</span><i class="ux2-pip" id="ux2Pip-smoke"></i><b class="ux2-badge" id="ux2Badge-smoke"></b>';
+    bt.addEventListener('click', openSmoke);
+    var cam=document.getElementById('ux2Nav-cameras'); var after=cam||tasks;
+    n.insertBefore(bt, after.nextSibling);
+    n.addEventListener('click',function(e){ var x=e.target&&e.target.closest?e.target.closest('.ux2-nav-btn'):null; if(x&&x.dataset.view!=='smoke') userNav=true; },true);
+    return true;
+  }
+  var sHash=/^#(smoke|smoke-detectors|xsense)(-sim)?$/i.exec(location.hash||''), qSim=/[?&]xsim=1\b/.test(location.search||'');
+  function init(){
+    buildBanner();
+    var k=0, t=setInterval(function(){ var a=buildCard(), b=buildChip(), c=buildNav(); if((a&&b&&c)||++k>100){ clearInterval(t); render(); if(sHash||qSim){ if((sHash&&sHash[2])||qSim) sim=true; [150,900,2200].forEach(function(ms){ setTimeout(function(){ if(!userNav && document.body.getAttribute('data-view')!=='smoke') openSmoke(); render(); },ms); }); render(); } } }, 100);
+    window.addEventListener('hashchange',function(){ var m=/^#(smoke|smoke-detectors|xsense)$/i.test(location.hash||''); if(m && document.body.getAttribute('data-view')!=='smoke') openSmoke(); });
+    poll(); setInterval(poll, POLL);
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+/* end jarvis-xsense-20261128 */
+</script>

@@ -1,0 +1,20 @@
+[Unit]
+Description=Optional read-only router for phone port 8080 (inactive unless preflight passed)
+After=network.target
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+WorkingDirectory=%h/grokbot
+Environment=STREAM_FRONT_ENABLE=0
+Environment=STREAM_BIND=localhost
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/grokbot/venv/bin/python %h/grokbot/gb_front.py
+Restart=no
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

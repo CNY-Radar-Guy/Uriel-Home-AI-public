@@ -1,0 +1,23 @@
+[Unit]
+Description=Grok Bot LiDAR obstacle guard (MentorPi, runs in docker container as ubuntu)
+After=docker.service network-online.target
+Wants=docker.service
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+WorkingDirectory=%h/grokbot
+ExecStart=/bin/bash %h/grokbot/gb_guard_run.sh
+ExecStopPost=-/usr/bin/docker exec -u ${WALLY_CONT_USER} MentorPi pkill -INT -f ${WALLY_CONT_HOME}/shared/gb_guard/gb_guard.py
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=10
+
+EnvironmentFile=%h/grokbot/guard.env
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

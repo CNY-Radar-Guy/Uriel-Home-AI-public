@@ -1,0 +1,24 @@
+[Unit]
+Description=Grok Bot independent motion watchdog (zero on stale/estop/dead source)
+After=docker.service
+Wants=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+WorkingDirectory=%h/grokbot
+ExecStart=/bin/bash %h/grokbot/gb_safety/gb_safety_run.sh watchdog
+ExecStopPost=-/usr/bin/docker exec -u ${WALLY_CONT_USER} MentorPi pkill -INT -f ${WALLY_CONT_HOME}/shared/gb_safety/gb_watchdog.py
+Restart=always
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=10
+Nice=-10
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

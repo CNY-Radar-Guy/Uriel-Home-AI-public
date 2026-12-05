@@ -1,0 +1,22 @@
+[Unit]
+Description=Wall-E two-way intercom for Jarvis (audio only: shared gbmic + speaker; never arms or moves)
+After=network-online.target sound.target grokbot.service
+Wants=network-online.target
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+SupplementaryGroups=audio
+Environment=PYTHONUNBUFFERED=1 HOME=%h GB_DATA=%h/grokbot/data
+Environment=INTERCOM_PORT=8791 INTERCOM_ALLOW=localhost
+ExecStart=/usr/bin/python3 %h/grokbot/intercom/gb_intercom.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

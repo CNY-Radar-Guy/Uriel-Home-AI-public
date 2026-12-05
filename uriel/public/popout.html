@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wall-E popout</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#05070b;color:#f3f1ea;font:13px/1.4 system-ui,sans-serif;overflow:hidden}
+  #stage{width:100vw;height:100vh;display:flex;flex-direction:column;background:#05070b}
+  #bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:6px 10px;background:#10131a;border-bottom:1px solid #2a3140;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#9aa3b5}
+  #bar b{color:#f3f1ea;font-weight:650;letter-spacing:0;text-transform:none}
+  #view{flex:1 1 auto;position:relative;min-height:0;min-width:0;background:#000}
+  #view img.feed{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:block}
+  #hits{position:absolute;inset:0;z-index:2;pointer-events:none}
+  .hit{position:absolute;pointer-events:auto;border:1px solid transparent;background:transparent;border-radius:3px;cursor:pointer;box-sizing:border-box;padding:0;margin:0;overflow:visible}
+  .hit:hover,.hit.on,.hit.lock{border-color:rgba(124,156,255,.95);background:rgba(124,156,255,.14);box-shadow:0 0 0 1px rgba(124,156,255,.35)}
+  .pill{position:absolute;left:0;top:0;max-width:100%;box-sizing:border-box;padding:1px 5px;border-radius:3px 3px 0 0;background:rgba(16,18,24,.82);color:#fff;font-size:10px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+  .hit.corrected .pill{background:rgba(124,156,255,.92);color:#0c0e13}
+  .hit.ghost{border-style:dashed;opacity:.85}
+  #pop{position:fixed;z-index:20;min-width:228px;max-width:286px;padding:10px;border:1px solid #2a3140;border-radius:10px;background:#161920;box-shadow:0 14px 32px rgba(0,0,0,.5);color:#f3f1ea}
+  #pop .ylab{font-size:12px;margin:0 0 8px;color:#9aa3b5;line-height:1.35}
+  #pop .ylab b{color:#f3f1ea}
+  #pop input{width:100%;background:#0c0e13;border:1px solid #2a3140;border-radius:8px;color:#f3f1ea;padding:5px 8px;font:inherit;font-size:12.5px;box-sizing:border-box}
+  #pop .ychips{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0 9px}
+  #pop .ychip{font-size:10.5px;border:1px solid #2a3140;border-radius:999px;padding:1px 7px;background:#12141a;color:#f3f1ea;cursor:pointer}
+  #pop .ychip:hover,#pop .ychip.on{border-color:rgba(124,156,255,.5);color:#7c9cff}
+  #pop .yacts{display:flex;gap:6px;justify-content:flex-end}
+  #pop .btn{padding:4px 10px;font-size:11.5px;border:1px solid #2a3140;border-radius:8px;background:#1b1f28;color:#f3f1ea;cursor:pointer}
+  #pop .btn.good{border-color:rgba(80,200,120,.45)}
+  #note{position:absolute;left:10px;top:8px;z-index:3;font-size:11px;color:rgba(243,241,234,.9);background:rgba(10,11,15,.55);border-radius:6px;padding:2px 8px;pointer-events:none}
+  #err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ffb3bb;padding:24px;text-align:center}
+
+  #view iframe.map{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+  #bots{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px;background:#0b0d14}
+  .bot-stale{margin:0 0 10px;padding:6px 8px;border-radius:8px;background:rgba(245,183,72,.15);color:#f5b748;font-size:12px}
+  .bot-row{margin:0 0 10px;padding:10px;border:1px solid #2a3140;border-radius:10px;background:#12151c}
+  .bot-row .hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
+  .bot-row .nm{font-weight:650;color:#f3f1ea}
+  .bot-row .role{color:#9aa3b5;font-size:11px;margin-left:6px;font-weight:400}
+  .pill{position:static;display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.2}
+  .pill.working{background:#7c9cff;color:#0b0d14}
+  .pill.waiting{background:#f5b748;color:#0b0d14}
+  .pill.idle{background:#2a2e38;color:#c5c9d4}
+  .bot-times{color:#9aa3b5;font-size:11px;margin:0 0 6px}
+  .bot-task{color:#e7e9ee;font-size:12.5px;margin:0 0 6px}
+  .bot-list{margin:0;padding:0 0 0 16px;color:#c5c9d4;font-size:12px}
+  .bot-list li{margin:0 0 2px}
+  .bot-h{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#9aa3b5;margin:8px 0 4px}
+  .bot-empty{color:#9aa3b5;font-size:12px}
+
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bar"><span id="title">Wall-E popout</span></div>
+  <div id="view">
+    <img id="feed" class="feed" alt="">
+    <div id="hits" hidden></div>
+    <div id="note"></div>
+  </div>
+</div>
+<div id="pop" hidden></div>
+<script>
+(function(){
+  const params=new URLSearchParams(location.search);
+  const viewRaw=(params.get('feed')||params.get('view')||params.get('popout')||'').toLowerCase();
+  const view=viewRaw==='map'?'lidar':(viewRaw||'fpv');
+  /* jarvis-popout-20261127 */
+  const H={'Content-Type':'application/json','X-Jarvis':'1'};
+  const FPV='/wally-map/api/fpv.mjpeg'; /* jarvis-tailscale-20261128: via Uriel proxy */
+  const YOLO_STREAM='/api/yolo/stream';
+  const YOLO_LATEST='/api/yolo/latest';
+  const CHIPS=['phone','person','couch','chair','table','dog','cat','wall','door','false positive'];
+  const LOCK_GRACE_MS=3000, LOCK_IOU=0.3, LOCK_FALLBACK=0.08;
+  const $=s=>document.querySelector(s);
+  const title=$('#title'), feed=$('#feed'), hits=$('#hits'), note=$('#note'), pop=$('#pop');
+  let yoloLast=null, yoloLock=null, yoloPopOpen=false, yoloTimer=0;
+
+  const ch=('BroadcastChannel' in window)?new BroadcastChannel('jarvis-popout'):null;
+  function saveGeom(){
+    try{
+      const g={x:window.screenX,y:window.screenY,w:window.outerWidth,h:window.outerHeight,at:Date.now()};
+      localStorage.setItem('jarvis.popout.geom.'+view, JSON.stringify(g));
+      if(view==='bots') fetch('/api/bots/window-geom',{method:'POST',headers:H,body:JSON.stringify(g)}).catch(()=>{});
+    }catch(e){}
+  }
+  function announce(type){
+    const msg={type,feed:view,source:'popout',t:Date.now()};
+    try{ if(ch) ch.postMessage(msg); }catch(e){}
+    try{ if(window.opener && !window.opener.closed) window.opener.postMessage({...msg, type: type==='opened'?'wally-popout-state':(type==='closed'?'wally-popout-closed':type)}, '*'); }catch(e){}
+  }
+  window.addEventListener('beforeunload', ()=>{ saveGeom(); announce('closed'); });
+  window.addEventListener('resize', saveGeom);
+  setInterval(saveGeom, 1500);
+  if(ch) ch.addEventListener('message', ev=>{
+    const d=ev&&ev.data; if(!d||typeof d!=='object') return;
+    if((d.type==='bring-back'||d.type==='close-feed') && d.feed===view) window.close();
+  });
+  announce('opened');
+
+
+  function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));}
+  function bboxOf(d){const b=d&&Array.isArray(d.bbox)?d.bbox:null;if(!b||b.length<4)return null;const a=[Number(b[0]),Number(b[1]),Number(b[2]),Number(b[3])];return a.every(Number.isFinite)?a:null;}
+  function iou(a,b){if(!a||!b)return 0;const ax1=Math.min(a[0],a[2]),ay1=Math.min(a[1],a[3]),ax2=Math.max(a[0],a[2]),ay2=Math.max(a[1],a[3]);const bx1=Math.min(b[0],b[2]),by1=Math.min(b[1],b[3]),bx2=Math.max(b[0],b[2]),by2=Math.max(b[1],b[3]);const ix=Math.max(0,Math.min(ax2,bx2)-Math.max(ax1,bx1)),iy=Math.max(0,Math.min(ay2,by2)-Math.max(ay1,by1)),inter=ix*iy;const aa=Math.max(0,ax2-ax1)*Math.max(0,ay2-ay1),bb=Math.max(0,bx2-bx1)*Math.max(0,by2-by1);const u=aa+bb-inter;return u>0?inter/u:0;}
+  function matchLock(dets,lock){if(!lock||!lock.bbox||!dets||!dets.length)return -1;let best=-1,bestV=-1;dets.forEach((d,i)=>{const b=bboxOf(d);if(!b)return;const v=iou(lock.bbox,b);if(v>bestV){bestV=v;best=i;}});if(best>=0&&bestV>=LOCK_IOU)return best;if(best>=0&&bestV>=LOCK_FALLBACK)return best;return -1;}
+  function setLock(det){if(!det)return;const b=bboxOf(det);if(!b)return;yoloLock={bbox:b,label:String(det.label||''),conf:Number(det.conf)||0,original_label:det.original_label||det.label||'',corrected:!!det.corrected,lastSeen:Date.now()};}
+  function contentRect(img,fw,fh){const r=img.getBoundingClientRect();const natW=Number(fw)||img.naturalWidth||0,natH=Number(fh)||img.naturalHeight||0;if(!natW||!natH||!r.width||!r.height)return null;const scale=Math.min(r.width/natW,r.height/natH),w=natW*scale,h=natH*scale;return {left:(r.width-w)/2,top:(r.height-h)/2,scale,w,h,natW,natH,rect:r};}
+
+  function closePop(clear){yoloPopOpen=false;pop.hidden=true;pop.innerHTML='';if(clear) yoloLock=null;renderHits();}
+  function positionPop(hitEl){if(pop.hidden)return;const wr=$('#view').getBoundingClientRect();const hr=hitEl?hitEl.getBoundingClientRect():wr;const pw=pop.offsetWidth||240,ph=pop.offsetHeight||180;let left=hr.left,top=hr.bottom+6;if(left+pw>wr.right-6)left=Math.max(wr.left+6,wr.right-pw-6);if(top+ph>Math.min(wr.bottom,window.innerHeight)-8)top=Math.max(8,hr.top-ph-6);if(top<8)top=8;if(left<8)left=8;pop.style.left=left+'px';pop.style.top=top+'px';}
+
+  function openPop(det){if(!det)return;setLock(det);yoloPopOpen=true;const label=String(det.label||'');const conf=Math.round((det.conf||0)*100);pop.hidden=false;pop.innerHTML=`<div class="ylab">Current: <b>${esc(label||'?')}</b> · ${conf}%</div>
+    <input id="labIn" type="text" maxlength="80" value="${esc(label)}" placeholder="Correct label" autocomplete="off" spellcheck="false">
+    <div class="ychips">${CHIPS.map(c=>`<button type="button" class="ychip${c===label?' on':''}" data-lab="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <div class="yacts"><button type="button" class="btn" id="yClear">Clear</button><button type="button" class="btn" id="yCancel">Close</button><button type="button" class="btn good" id="ySave">Save</button></div>`;
+    renderHits();
+    const inp=$('#labIn'); if(inp){inp.focus();inp.select();}
+    pop.querySelectorAll('.ychip').forEach(ch=>ch.onclick=()=>{pop.querySelectorAll('.ychip').forEach(x=>x.classList.toggle('on',x===ch));if(inp){inp.value=ch.dataset.lab||'';inp.focus();}});
+    $('#yCancel').onclick=()=>closePop(false);
+    $('#yClear').onclick=()=>closePop(true);
+    $('#ySave').onclick=()=>saveCorr(det);
+    if(inp) inp.onkeydown=ev=>{ev.stopPropagation();if(ev.key==='Enter'){ev.preventDefault();saveCorr(det);}if(ev.key==='Escape'){ev.preventDefault();closePop(false);}};
+    positionPop(document.querySelector('.hit.on'));
+  }
+
+  async function saveCorr(det){
+    const inp=$('#labIn'); const next=((inp&&inp.value)||'').trim(); if(!next)return;
+    const prev=det.label||'';
+    try{
+      const r=await fetch('/api/yolo/correct',{method:'POST',headers:H,body:JSON.stringify({old_label:det.original_label||prev,new_label:next,confidence:det.conf,bbox:det.bbox,frame_w:yoloLast&&yoloLast.frame_w,frame_h:yoloLast&&yoloLast.frame_h})});
+      const j=await r.json();
+      if(j&&j.ok){if(!det.original_label)det.original_label=prev;det.label=next;det.corrected=true;setLock(det);closePop(false);renderHits();}
+    }catch(e){}
+  }
+
+  function renderHits(){
+    if(view!=='yolo'){hits.hidden=true;hits.innerHTML='';return;}
+    const dets=((yoloLast&&yoloLast.detections)||[]).slice();
+    const box=contentRect(feed,yoloLast&&yoloLast.frame_w,yoloLast&&yoloLast.frame_h);
+    if(!box){hits.hidden=true;return;}
+    let lockIdx=matchLock(dets,yoloLock);
+    if(lockIdx>=0){const d=dets[lockIdx];const b=bboxOf(d);if(b){yoloLock.bbox=b;yoloLock.label=d.label||yoloLock.label;yoloLock.conf=Number(d.conf)||yoloLock.conf;yoloLock.corrected=!!d.corrected;yoloLock.lastSeen=Date.now();}}
+    const stale=yoloLock && (Date.now()-(yoloLock.lastSeen||0)>LOCK_GRACE_MS);
+    if(yoloLock && lockIdx<0 && !stale){dets.push({bbox:yoloLock.bbox,label:yoloLock.label,conf:yoloLock.conf,corrected:!!yoloLock.corrected,_ghost:true});lockIdx=dets.length-1;}
+    if(yoloLock && stale && lockIdx<0 && !yoloPopOpen){/* keep lock through brief dropouts only */}
+    const PILL_H=22;
+    hits.hidden=false;
+    hits.innerHTML=dets.map((d,i)=>{
+      const b=bboxOf(d); if(!b)return '';
+      const x1=Math.min(b[0],b[2]),y1=Math.min(b[1],b[3]),x2=Math.max(b[0],b[2]),y2=Math.max(b[1],b[3]);
+      const text=`${d.label||'?'} ${(Number(d.conf)||0).toFixed(2)}`;
+      const pillW=Math.max(x2-x1,8+text.length*9);
+      let hitX1=x1-2,hitY1=y1-PILL_H-2,hitX2=Math.max(x2,x1+pillW)+2,hitY2=y2+2;
+      if(y1-PILL_H<0) hitY1=y1-2;
+      const l=box.left+hitX1*box.scale,t=box.top+hitY1*box.scale,w=Math.max(8,(hitX2-hitX1)*box.scale),h=Math.max(8,(hitY2-hitY1)*box.scale);
+      const pillH=Math.max(14,PILL_H*box.scale);
+      const on=i===lockIdx?' on lock':'';
+      const corr=d.corrected?' corrected':'';
+      const ghost=d._ghost?' ghost':'';
+      return `<button type="button" class="hit${on}${corr}${ghost}" data-yi="${i}" style="left:${l}px;top:${t}px;width:${w}px;height:${h}px"><span class="pill" style="height:${pillH}px;line-height:${pillH}px">${esc(d.label||'?')} ${Math.round((d.conf||0)*100)}%</span></button>`;
+    }).join('');
+    if(yoloPopOpen) positionPop(document.querySelector('.hit.on'));
+  }
+
+  async function refresh(){
+    try{
+      const r=await fetch(YOLO_LATEST,{cache:'no-store',signal:AbortSignal.timeout(1500)});
+      if(!r.ok) throw new Error('http '+r.status);
+      yoloLast=await r.json();
+      note.textContent='YOLO · click a box to label · double-click already opened this popout';
+      renderHits();
+    }catch(e){ note.textContent='YOLO waiting…'; }
+  }
+
+  if(view==='fpv'){
+    document.title='Wall-E FPV';
+    title.innerHTML='Wall-E <b>FPV camera</b>';
+    feed.alt='Wall-E first-person camera';
+    feed.src=FPV+'?t='+Date.now();
+    note.textContent='Live FPV · resize this window freely';
+    feed.onerror=()=>{note.textContent='FPV reconnecting…'; setTimeout(()=>{feed.src=FPV+'?t='+Date.now();},800);};
+  } else if(view==='yolo'){
+    document.title='Wall-E YOLO';
+    title.innerHTML='Wall-E <b>YOLO overlay</b>';
+    feed.alt='Annotated YOLO FPV detections';
+    feed.src=YOLO_STREAM+'?t='+Date.now();
+    feed.onload=()=>renderHits();
+    hits.addEventListener('pointerdown', ev=>{
+      if(ev.button!=null && ev.button!==0) return;
+      const hit=ev.target.closest&&ev.target.closest('.hit'); if(!hit)return;
+      ev.preventDefault(); ev.stopPropagation();
+      const dets=((yoloLast&&yoloLast.detections)||[]).slice();
+      if(yoloLock){const idx=matchLock(dets,yoloLock); /* dets may include ghost in render only */}
+      const all=((yoloLast&&yoloLast.detections)||[]);
+      let det=all[Number(hit.dataset.yi)];
+      if(!det && yoloLock) det={bbox:yoloLock.bbox,label:yoloLock.label,conf:yoloLock.conf,corrected:yoloLock.corrected,original_label:yoloLock.original_label};
+      openPop(det);
+    });
+    hits.addEventListener('click', ev=>ev.stopPropagation());
+    document.addEventListener('pointerdown', ev=>{
+      if(!yoloPopOpen) return;
+      if(pop.contains(ev.target) || (ev.target.closest&&ev.target.closest('.hit'))) return;
+      closePop(false);
+    });
+    window.addEventListener('resize', ()=>renderHits());
+    yoloTimer=setInterval(refresh,800);
+    refresh();
+
+  } else if(view==='lidar'){
+    document.title='Wall-E LiDAR';
+    title.innerHTML='Wall-E <b>LiDAR map</b>';
+    $('#view').innerHTML='<iframe class="map" id="lidar" src="/wally-map/" title="Wall-E live LiDAR and occupancy map"></iframe><div id="note">Live LiDAR map · resize this window freely</div>';
+  } else if(view==='bots'){
+    document.title='Bot Team';
+    title.innerHTML='Uriel <b>Bot Team</b>';
+    $('#view').innerHTML='<div id="bots"><div class="bot-empty">Loading bot status…</div></div>';
+    const botsEl=$('#bots');
+    function ago(iso){
+      if(!iso) return '—';
+      const t=new Date(iso).getTime(); if(!Number.isFinite(t)) return '—';
+      const s=Math.round((Date.now()-t)/1000);
+      if(s<45) return 'just now';
+      if(s<3600) return Math.round(s/60)+'m ago';
+      if(s<86400) return Math.round(s/3600)+'h ago';
+      return Math.round(s/86400)+'d ago';
+    }
+    function clock(iso){
+      if(!iso) return '';
+      const d=new Date(iso); if(!Number.isFinite(d.getTime())) return '';
+      return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+    }
+    function items(arr){ return Array.isArray(arr)?arr.filter(Boolean):[]; }
+    function renderTeam(j){
+      const updated=j&&j.updated;
+      const stale=updated && (Date.now()-new Date(updated).getTime()>15*60*1000);
+      const list=(j&&j.bots)||[];
+      const staleHtml=stale?('<div class="bot-stale">Status stale — last update '+ago(updated)+' ('+clock(updated)+'). Not assuming bots are idle.</div>'):'';
+      if(!list.length){ botsEl.innerHTML=staleHtml+'<div class="bot-empty">No bot status yet.</div>'; return; }
+      botsEl.innerHTML=staleHtml+list.map(b=>{
+        const st=String(b.status||'idle').toLowerCase();
+        const pill=st==='working'?'working':(st==='waiting'?'waiting':'idle');
+        const ip=items(b.in_progress||b.inProgress);
+        const pd=items(b.pending);
+        const started=b.started? (ago(b.started)+(clock(b.started)?' · '+clock(b.started):'')) : '—';
+        const upd=updated?(ago(updated)+(clock(updated)?' · '+clock(updated):'')):'—';
+        return '<div class="bot-row"><div class="hd"><div class="nm">'+esc(b.name||'Bot')+'<span class="role">'+(esc(b.role||''))+'</span></div><span class="pill '+pill+'">'+esc(st)+'</span></div>'
+          +(b.task?('<div class="bot-task">'+esc(b.task)+'</div>'):'<div class="bot-task bot-empty">—</div>')
+          +'<div class="bot-times">Started '+esc(started)+' · Updated '+esc(upd)+'</div>'
+          +'<div class="bot-h">In progress</div>'+(ip.length?('<ul class="bot-list">'+ip.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'):'<div class="bot-empty">None</div>')
+          +'<div class="bot-h">Pending</div>'+(pd.length?('<ul class="bot-list">'+pd.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'):'<div class="bot-empty">None</div>')
+          +(b.note?('<div class="bot-empty" style="margin-top:6px">'+esc(b.note)+'</div>'):'')
+          +'</div>';
+      }).join('');
+    }
+    async function refreshBots(){
+      try{
+        let j=null;
+        try{ const r=await fetch('/api/bots/status',{headers:H}); if(r.ok) j=await r.json(); }catch(e){}
+        if(!j){ const r=await fetch('/bot-status.json',{headers:H}); if(r.ok) j=await r.json(); }
+        renderTeam(j||{bots:[]});
+      }catch(e){ botsEl.innerHTML='<div class="bot-empty">Could not load bot status.</div>'; }
+    }
+    refreshBots();
+    setInterval(refreshBots,10000);
+  } else {
+    document.title='Uriel popout';
+    title.textContent='Unknown view';
+    $('#view').innerHTML='<div id="err">Unknown popout view. Use <code>?feed=fpv</code>, <code>yolo</code>, <code>lidar</code>, or <code>bots</code>.</div>';
+  }
+
+  function isTypingTarget(el){
+    if(!el) return false;
+    const tag=(el.tagName||'').toLowerCase();
+    if(tag==='input'||tag==='textarea'||tag==='select') return true;
+    if(el.isContentEditable) return true;
+    return !!(el.closest && el.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""]'));
+  }
+  function isDriveKey(ev){
+    const k=ev.key;
+    return k==='ArrowUp'||k==='ArrowDown'||k==='ArrowLeft'||k==='ArrowRight'||k==='w'||k==='W'||k==='a'||k==='A'||k==='s'||k==='S'||k==='d'||k==='D'||k===' '||k==='Escape'||k==='Esc';
+  }
+  function forwardDriveKey(ev, phase){
+    if(isTypingTarget(ev.target)) return;
+    if(!isDriveKey(ev)) return;
+    ev.preventDefault();
+    if(!window.opener || window.opener.closed) return;
+    try{
+      window.opener.postMessage({type:'wally-drive-key',phase:phase,key:ev.key,code:ev.code||'',repeat:!!ev.repeat}, location.origin);
+    }catch(e){}
+  }
+  window.addEventListener('keydown', ev=>forwardDriveKey(ev,'keydown'));
+  window.addEventListener('keyup', ev=>forwardDriveKey(ev,'keyup'));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+[Unit]
+Description=Grok Bot low-voltage safety monitor (MentorPi 2S pack)
+After=multi-user.target docker.service
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+SupplementaryGroups=audio dialout
+WorkingDirectory=%h/grokbot
+Environment=PYTHONUNBUFFERED=1 HOME=%h
+ExecStart=%h/grokbot/venv/bin/python %h/grokbot/gb_lowv.py
+Restart=always
+RestartSec=5
+
+EnvironmentFile=%h/grokbot/grokbot.env
+EnvironmentFile=-%h/grokbot/secrets.env
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

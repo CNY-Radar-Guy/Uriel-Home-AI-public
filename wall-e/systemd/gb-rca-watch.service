@@ -1,0 +1,29 @@
+[Unit]
+Description=Wall-E RCA observer (read-only drafts in %h/grokbot/data/rca; never arms or moves)
+After=multi-user.target
+# Intentionally not bound to gb-gate / gb-guard so a safety-unit restart cannot bounce this observer.
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=%h/grokbot/releases/e48d3d8
+Environment=PYTHONUNBUFFERED=1 HOME=%h
+Environment=GB_RCA_DIR=%h/grokbot/data/rca
+Environment=GB_DATA=%h/grokbot/data
+Environment=GB_SAFETY=%h/docker/tmp/gb_safety
+Environment=GB_DOCS=%h/grokbot/docs
+Environment=GB_RCA_POLL_S=5
+Environment=GB_RCA_COOLDOWN_S=900
+Nice=15
+CPUQuota=5%
+ExecStart=%h/grokbot/venv/bin/python %h/grokbot/releases/e48d3d8/gb_rca_watch.py
+Restart=on-failure
+RestartSec=15
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

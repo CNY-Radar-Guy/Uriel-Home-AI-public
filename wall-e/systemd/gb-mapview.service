@@ -1,0 +1,28 @@
+[Unit]
+Description=Wall-E live LiDAR and occupancy map viewer (read-only, no motion)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=%h/grokbot
+Environment=PYTHONUNBUFFERED=1
+Environment=MAPVIEW_BIND=localhost
+Environment=MAPVIEW_PORT=8095
+Environment=MAPVIEW_ROSBRIDGE=ws://localhost:9090
+ExecStart=%h/grokbot/venv/bin/python %h/grokbot/tools/mapview_server.py
+Restart=always
+RestartSec=2
+Nice=10
+
+# Hardened: this service only serves HTTP and subscribes via rosbridge.
+NoNewPrivileges=yes
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

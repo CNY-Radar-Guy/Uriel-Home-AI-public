@@ -1,0 +1,24 @@
+[Unit]
+Description=Grok Bot voice assistant (MentorPi)
+After=network-online.target sound.target docker.service ollama.service
+Wants=network-online.target
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+SupplementaryGroups=audio dialout
+WorkingDirectory=%h/grokbot
+Environment=PYTHONUNBUFFERED=1 HOME=%h
+ExecStartPre=/bin/sleep 8
+ExecStart=%h/grokbot/venv/bin/python %h/grokbot/grokbot_voice.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+EnvironmentFile=%h/grokbot/grokbot.env
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

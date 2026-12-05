@@ -1,0 +1,19 @@
+[Unit]
+Description=Grok Bot restart-loop watchdog (alerts; restarts only voice/health; never touches gate, ESTOP or motion)
+After=multi-user.target docker.service grokbot.service
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=root
+Environment=PYTHONUNBUFFERED=1 HOME=${WALLY_HOST_HOME} GB_DATA=${WALLY_HOST_HOME}/grokbot/data GB_DIR=${WALLY_HOST_HOME}/grokbot GB_SHARED_ESTOP=${WALLY_HOST_HOME}/docker/tmp/gb_safety/ESTOP LOOPWATCH_DRY=0
+ExecStart=/usr/bin/nice -n 15 ${WALLY_HOST_HOME}/grokbot/venv/bin/python ${WALLY_HOST_HOME}/grokbot/gb_loopwatch.py
+Restart=on-failure
+RestartSec=30
+CPUQuota=5%
+
+EnvironmentFile=-/etc/wally/local.env
+EnvironmentFile=-/etc/wally/grokbot.env
+[Install]
+WantedBy=multi-user.target

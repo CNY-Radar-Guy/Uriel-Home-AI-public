@@ -1,0 +1,19 @@
+[Unit]
+Description=Grok Bot range health publisher (container, no velocity)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+WorkingDirectory=%h/grokbot
+ExecStart=/bin/bash %h/grokbot/gb_safety/gb_safety_run.sh health
+Restart=always
+RestartSec=2
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target

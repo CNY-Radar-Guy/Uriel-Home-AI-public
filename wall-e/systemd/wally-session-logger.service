@@ -1,0 +1,31 @@
+[Unit]
+Description=Wally exploration session logger (read-only taps; no motion, no tuning)
+Documentation=file://%h/grokbot/learn/README.md
+After=network-online.target
+# Independent of voice/gate/explore. Do not order against those units.
+
+[Service]
+Environment=WALLY_CONT_USER=user
+Environment=WALLY_CONT_HOME=/home/user
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=%h/grokbot/learn
+ExecStart=/usr/bin/python3 %h/grokbot/learn/session_logger.py --loop
+Restart=on-failure
+RestartSec=15
+Nice=19
+IOSchedulingClass=idle
+IOSchedulingPriority=7
+CPUQuota=15%
+MemoryMax=80M
+TasksMax=20
+# stdout goes to the journal and the logger also appends data/learn/session_logger.log
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+
+EnvironmentFile=-%h/grokbot/config.local.env
+EnvironmentFile=-/etc/wally/local.env
+[Install]
+WantedBy=multi-user.target
