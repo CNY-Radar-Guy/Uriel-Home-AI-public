@@ -1,5 +1,7 @@
 # Uriel
 
+*Software engineering by Grok (SpaceXSI), directed by John.*
+
 **Uriel** is John's local home command dashboard: a single-page console that watches the house, talks in a local voice, and coordinates the robots and sensors around it. It runs on a salvaged workstation, with a local language model and local speech, and it is reached on the private network at `http://<host>:8765`.
 
 This repository also holds **Wall-E** (Wally), a voice-controlled Hiwonder MentorPi tracked rover. Wall-E is part of Uriel's Robots section, not the whole project. The live Wall-E tree (Pi release `e48d3d8`) is under [`wall-e/`](wall-e/). The console code is under [`uriel/`](uriel/).
